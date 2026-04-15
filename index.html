@@ -1,26 +1,192 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <title>Мой чат с нейросетью</title>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Flux AI Image Generator</title>
+  <style>
+    body {
+      font-family: 'Roboto', Arial, sans-serif;
+      background: #151923;
+      color: #e8ebf0;
+      margin: 0;
+      min-height: 100vh;
+    }
+    .container {
+      max-width: 420px;
+      margin: 50px auto;
+      background: #222634;
+      border-radius: 16px;
+      padding: 32px 20px 24px 20px;
+      box-shadow: 0 2px 32px #0002;
+    }
+    h1 {
+      margin-bottom: 18px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 2rem;
+      letter-spacing: 1px;
+    }
+    label {
+      font-size: 1.05em;
+      font-weight: 600;
+      margin-bottom: 8px;
+      display: block;
+      color: #fff;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 12px;
+      font-size: 1.08em;
+      border-radius: 8px;
+      border: none;
+      margin-bottom: 14px;
+      background: #161a23;
+      color: #e8ebf0;
+      transition: background 0.2s;
+    }
+    textarea { resize: vertical; }
+    button {
+      width: 100%;
+      background: linear-gradient(90deg, #2851ff 0%, #a84fd2 100%);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1.18em;
+      font-weight: 700;
+      padding: 13px 0;
+      cursor: pointer;
+      margin-top: 6px;
+      transition: background 0.25s;
+    }
+    button:disabled {
+      opacity: 0.67;
+      cursor: wait;
+      background: #2a2e42;
+    }
+    .image-preview {
+      margin-top: 22px;
+      text-align: center;
+    }
+    .image-preview img {
+      max-width: 100%;
+      max-height: 420px;
+      border-radius: 14px;
+      box-shadow: 0 2px 16px #0003;
+      margin-bottom: 4px;
+      background: #282c38;
+      display: inline-block;
+    }
+    .result-caption {
+      font-size: 0.97em;
+      margin-bottom: 2px;
+      color: #bbbef3;
+    }
+    .status-msg {
+      text-align: center;
+      color: #d2b56e;
+      margin: 18px 0 12px 0;
+      font-size: 1.07em;
+    }
+    @media (max-width: 600px) {
+      .container { margin: 18px 1vw; padding: 16px 4vw; }
+      h1 { font-size: 1.18em; }
+    }
+  </style>
 </head>
 <body>
-  <div class="app">
-    <h1>Чат с нейросетью</h1>
+  <div class="container">
+    <h1>Flux AI Image Generator</h1>
+    <form id="genForm">
+      <label for="prompt">Описание (prompt):</label>
+      <textarea id="prompt" rows="3" required placeholder="Пример: Кот-генерал в доспехах на фоне луны"></textarea>
 
-    <div id="chat-window"></div>
+      <label for="model">Модель:</label>
+      <select id="model">
+        <option value="flux-sdxl-pro">Flux SDXL Pro (реализм)</option>
+        <option value="flux-kontext-pro">Flux Kontext Pro (арты)</option>
+      </select>
 
-    <form id="chat-form">
-      <textarea
-        id="user-input"
-        placeholder="Напиши сообщение..."
-        rows="3"
-      ></textarea>
-      <button type="submit">Отправить</button>
+      <label for="ar">Соотношение сторон:</label>
+      <select id="ar">
+        <option value="1:1">1:1 (Квадрат)</option>
+        <option value="16:9">16:9 (Широко)</option>
+        <option value="9:16">9:16 (Вертикаль)</option>
+        <option value="3:4">3:4</option>
+        <option value="4:3">4:3</option>
+      </select>
+
+      <button id="generateBtn" type="submit">✨ Сгенерировать</button>
     </form>
+    <div class="status-msg" id="status"></div>
+    <div class="image-preview" id="result"></div>
   </div>
 
-  <script src="script.js"></script>
+  <script>
+    const API_KEY = "sk-344n41DlxQlk0Stg_zuy4Jg3Wbjc2";
+    const ENDPOINT = "https://api.flux-context.org/v1/images/generations";
+    const statusMsg = document.getElementById("status");
+    const resultBox = document.getElementById("result");
+    const form = document.getElementById("genForm");
+    const btn = document.getElementById("generateBtn");
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      btn.disabled = true;
+      statusMsg.textContent = "Отправка запроса...";
+      resultBox.innerHTML = "";
+      
+      const prompt = document.getElementById('prompt').value.trim();
+      const model = document.getElementById('model').value;
+      const aspect = document.getElementById('ar').value;
+
+      try {
+        const init = await fetch(ENDPOINT, {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + API_KEY,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            prompt,
+            model,
+            aspect_ratio: aspect
+          })
+        });
+
+        if (!init.ok) throw new Error("Не удалось отправить запрос. Код " + init.status);
+
+        const { taskId } = await init.json();
+        statusMsg.textContent = "Ждём готовности картинки...";
+        
+        // Пуллим статус задачи.
+        for (let tries = 0; tries < 40; tries++) {
+          await new Promise(r=>setTimeout(r, 2500));
+          const r = await fetch(`${ENDPOINT}/${taskId}`, {
+            headers: { Authorization: "Bearer " + API_KEY }
+          });
+          if (!r.ok) throw new Error("Ошибка при ожидании результата: " + r.status);
+          const json = await r.json();
+          if (json.status === "completed" && json.result && json.result.url) {
+            statusMsg.textContent = "";
+            resultBox.innerHTML = `<div class="result-caption">🖼️ Ваше изображение:</div>
+              <img src="${json.result.url}" alt="AI result"/>
+              <div style="margin:6px 0 6px 0"><a href="${json.result.url}" download="flux-image.jpg" style="color:#a4fff8">Скачать изображение</a></div>`;
+            btn.disabled = false;
+            return;
+          }
+          if (json.status === "failed") {
+            statusMsg.textContent = "Ошибка генерации! Попробуйте другой запрос.";
+            btn.disabled = false;
+            return;
+          }
+        }
+        statusMsg.textContent = "Превышено время ожидания.";
+      } catch (err) {
+        statusMsg.textContent = "Ошибка: " + err.message;
+      }
+      btn.disabled = false;
+    }
+  </script>
 </body>
 </html>
